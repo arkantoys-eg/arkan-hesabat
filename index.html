@@ -314,6 +314,11 @@ table.rt.stmt thead th{white-space:normal;font-size:11.5px;padding:6px 4px}
   .appbar{height:64px}
 }
 
+/* ---------- إيراد آخر ---------- */
+form.k-other [data-sec="cust"],form.k-other [data-sec="qty"],form.k-other [data-sec="status"],form.k-other [data-sec="paid"],form.k-other [data-sec="ship"]{display:none}
+form.k-other [data-sec="otherhint"]{display:block}
+form.k-other [data-sec="totalhint"]{display:none}
+
 /* ---------- storage guard / notices / footer ---------- */
 .guard{position:fixed;inset:0;z-index:120;background:rgba(8,22,15,.66);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
 .guard .box{background:#fff;border-radius:20px;max-width:430px;width:100%;padding:18px 16px 14px;box-shadow:0 18px 50px rgba(0,0,0,.32);text-align:right}
@@ -415,6 +420,8 @@ body{padding-bottom:132px}
   var METHODS = ['كاش','فودافون كاش','انستاباي','تحويل','تحصيل شركة الشحن'];
   var ST = { DRAFT: 'لم يتم الشحن', SHIPPED: 'تم الشحن', DELIVERED: 'تم الاستلام', PAID: 'تم التحصيل', RETURN: 'مرتجع' };
   var STATUSES = [ST.DRAFT, ST.SHIPPED, ST.DELIVERED, ST.PAID, ST.RETURN];
+  var OTHER_KIND = 'إيراد آخر';
+  function isOther(s) { return !!(s && s.kind === OTHER_KIND); }
 
   /* ---------------- helpers ---------------- */
   function uid(p) { return (p || 'id') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -515,6 +522,7 @@ body{padding-bottom:132px}
         return {
           id: x.id || uid('s'), date: String(x.date || todayISO()), customerId: x.customerId || '',
           desc: String(x.desc || ''), qty: qty, unit: unit, total: total, paid: paid,
+          kind: x.kind === OTHER_KIND ? OTHER_KIND : '',
           method: METHODS.indexOf(x.method) >= 0 ? x.method : 'كاش',
           status: mapOldStatus(x.status, paid, total),
           shipCo: String(x.shipCo || ''), trackNo: String(x.trackNo || ''), shipCost: num(x.shipCost),
@@ -547,7 +555,7 @@ body{padding-bottom:132px}
   /* ============================================================
      التخزين: فحص المتصفح + localStorage + نسخة في IndexedDB
      ============================================================ */
-  var APP_VER = 'v14', SW_CACHE = 'arkan-v3';
+  var APP_VER = 'v15', SW_CACHE = 'arkan-v5';
   var HAD_KEY = 'arkan_had_data_v2';
   var IDB_NAME = 'arkan_hesabat_db', IDB_STORE = 'snap';
   var store = { lsOk: true, idbOk: false, persisted: null, webview: false, warned: false, blocked: false, reason: '', lastFail: '', ua: '' };
@@ -1077,7 +1085,8 @@ body{padding-bottom:132px}
     var exp = sum(expIn(ym), function (e) { return e.amount; });
     var col = sum(collectedIn(ym), function (s) { return s.paid || 0; });
     var net = r2(gross - ret);
-    return { ym: ym, gross: r2(gross), sales: net, collected: r2(col), paidOnOrders: r2(paid), due: r2(gross - paid), returns: r2(ret), count: ss.length, exp: r2(exp), profit: r2(net - exp) };
+    var other = sum(ss.filter(isOther), function (s) { return s.total; });
+    return { ym: ym, gross: r2(gross), sales: net, collected: r2(col), paidOnOrders: r2(paid), due: r2(gross - paid), returns: r2(ret), other: r2(other), count: ss.length, exp: r2(exp), profit: r2(net - exp) };
   }
   function totalDue() { return r2(sum(S.sales, sDue)); }
   function dueList() {
@@ -1283,7 +1292,7 @@ body{padding-bottom:132px}
     h += monthNav('month', ym);
 
     h += '<div class="grid2" style="margin-bottom:9px">' +
-      statCard('brand big', 'المبيعات', fmt(m.sales), S.settings.cur, m.count + ' طلب' + (m.returns > 0 ? ' · مرتجع ' + fmt(m.returns) : ''), '#/sales') +
+      statCard('brand big', 'المبيعات', fmt(m.sales), S.settings.cur, m.count + ' طلب' + (m.returns > 0 ? ' · مرتجع ' + fmt(m.returns) : '') + (m.other > 0 ? ' · إيرادات أخرى ' + fmt(m.other) : ''), '#/sales') +
       statCard('good big', 'المحصّل', fmt(m.collected), S.settings.cur, 'فلوس دخلت في ' + monthLabel(ym), '#/reports/collections') +
       '</div>';
     h += '<div class="grid2" style="margin-bottom:9px">' +
@@ -1306,6 +1315,7 @@ body{padding-bottom:132px}
       actBtn('#/sales/new', 'c1', 'cart', 'تسجيل بيعة', 'طلب جديد') +
       actBtn('#/sales/new?st=ship', 'c2', 'truck', 'شحنة جديدة', 'شحن طلب') +
       actBtn('#/collect', 'c3', 'cash', 'تحصيل', 'فلوس في الطريق') +
+      actBtn('#/sales/new?kind=other', 'c4', 'coin', 'إيراد آخر', 'مش بيعة منتج') +
       actBtn('#/expenses/new', 'c4', 'calc', 'مصروف', 'بضاعة وإيجار') +
       actBtn('#/customers/new', 'c5', 'users', 'عميل جديد', 'اسم ورقم') +
       actBtn('#/customers', 'c6', 'users', 'العملاء', 'دليل العملاء') +
@@ -1446,7 +1456,7 @@ body{padding-bottom:132px}
     var ret = isReturn(s);
     return '<a class="item" href="#/sales/' + s.id + '/edit"><span class="ico ' + (ret ? 'exp' : 'sale') + '">' + esc(initials(s.desc || 'ط')) + '</span><span class="grow">' +
       '<span class="r1"><span class="t">' + esc(s.desc || 'طلب') + '</span><span class="amt' + (ret ? ' neg' : '') + '">' + (ret ? '− ' : '') + money(s.total) + '</span></span>' +
-      '<span class="r2"><span>' + fmtDate(s.date) + '</span>' + (dn ? '<span>· ' + esc(dn) + '</span>' : '<span>· بدون عميل</span>') + shipChip(s.status) + '</span>' +
+      '<span class="r2"><span>' + fmtDate(s.date) + '</span>' + (isOther(s) ? '<span class="chip">' + esc(OTHER_KIND) + '</span>' : (dn ? '<span>· ' + esc(dn) + '</span>' : '<span>· بدون عميل</span>')) + shipChip(s.status) + '</span>' +
       (custPhoneOf(s) || custAddrOf(s) ? '<span class="r2"><span dir="ltr">' + esc(custPhoneOf(s) || '') + '</span>' + (custAddrOf(s) ? '<span>· ' + esc(custAddrOf(s)) + '</span>' : '') + '</span>' : '') +
       (s.shipCo || s.trackNo ? '<span class="r2"><span>' + esc(s.shipCo || '') + (s.trackNo ? ' · ' + esc(s.trackNo) : '') + '</span></span>' : '') +
       (due > 0 ? '<span class="r3">مستحق ' + money(due) + (s.collectDate ? ' · اتقبض ' + money(s.paid) + ' في ' + fmtDate(s.collectDate) : '') + '</span>' : '') +
@@ -1462,7 +1472,7 @@ body{padding-bottom:132px}
     var m = monthAgg(ym);
     var h = '<div class="wrap">' + monthNav('saleMonth', ym);
     h += '<div class="grid3" style="margin-bottom:9px">' +
-      statCard('brand compact', 'مبيعات', fmt(m.sales), S.settings.cur, m.count + ' طلب' + (m.returns > 0 ? ' · مرتجع ' + fmt(m.returns) : '')) +
+      statCard('brand compact', 'مبيعات', fmt(m.sales), S.settings.cur, m.count + ' طلب' + (m.returns > 0 ? ' · مرتجع ' + fmt(m.returns) : '') + (m.other > 0 ? ' · إيرادات أخرى ' + fmt(m.other) : '')) +
       statCard('good compact', 'محصّل', fmt(m.collected), S.settings.cur, 'دخل الشهر') +
       statCard((m.due > 0 ? 'bad ' : '') + 'compact', 'مستحق', fmt(m.due), S.settings.cur, 'من شحنات الشهر') + '</div>';
     h += '<div class="opts" style="margin-bottom:10px">' + ['الكل'].concat(STATUSES).map(function (x) {
@@ -1478,10 +1488,10 @@ body{padding-bottom:132px}
     return h;
   }
 
-  function vSaleForm(id, preCust) {
+  function vSaleForm(id, preCust, preKind) {
     var s = id ? S.sales.filter(function (x) { return x.id === id; })[0] : null;
     if (id && !s) return '<div class="wrap">' + emptyBox('help', 'الطلب مش موجود', 'يمكن اتحذف.', '#/sales', 'رجوع للمبيعات') + '</div>';
-    s = s || { date: todayISO(), customerId: preCust || '', desc: '', qty: 1, unit: '', total: '', paid: '', method: 'كاش', status: ST.SHIPPED, shipCo: '', trackNo: '', shipCost: '', collectDate: '', notes: '' };
+    s = s || { date: todayISO(), customerId: preCust || '', desc: '', qty: 1, unit: '', total: '', paid: '', method: 'كاش', status: ST.SHIPPED, shipCo: '', trackNo: '', shipCost: '', collectDate: '', notes: '', kind: preKind === 'other' ? OTHER_KIND : '' };
     var linked = custById(s.customerId);
     var cName = s.custName || (linked ? linked.name : '');
     var cPhone = s.custPhone || (linked ? linked.phone : '');
@@ -1496,33 +1506,37 @@ body{padding-bottom:132px}
     var cos = shipCompanies().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
     var due = Math.max(0, num(s.total) - num(s.paid));
     var h = '<div class="wrap">';
-    h += '<div class="sect-h"><h2>' + (id ? 'تعديل الطلب' : 'طلب جديد') + '</h2><a class="linkbtn" href="#/sales">إلغاء</a></div>';
+    h += '<div class="sect-h"><h2>' + (id ? 'تعديل الطلب' : (s.kind === OTHER_KIND ? 'إيراد آخر جديد' : 'طلب جديد')) + '</h2><a class="linkbtn" href="#/sales">إلغاء</a></div>';
     if (id) h += '<div class="row" style="justify-content:space-between;margin:0 2px 8px"><span class="small muted">حالة الشحنة</span>' + shipChip(s.status) + '</div>';
-    h += '<form class="card" data-form="sale" data-id="' + (id || '') + '" novalidate>' +
+    h += '<form class="card' + (s.kind === OTHER_KIND ? ' k-other' : '') + '" data-form="sale" data-id="' + (id || '') + '" novalidate>' +
       '<div class="field"><label for="f-date">تاريخ الطلب</label><input id="f-date" type="date" name="date" value="' + esc(s.date) + '" required></div>' +
-      '<div class="sect-h" style="margin:14px 0 6px"><h2 style="font-size:14px">بيانات العميل</h2></div>' +
+      '<div class="field"><label>نوع القيد</label><div class="opts">' +
+      ['بيع منتج', OTHER_KIND].map(function (k) { return '<label class="opt"><input type="radio" name="kind" value="' + esc(k) + '"' + ((s.kind === OTHER_KIND ? OTHER_KIND : 'بيع منتج') === k ? ' checked' : '') + ' data-kind><span>' + esc(k) + '</span></label>'; }).join('') +
+      '</div><div class="hint">«إيراد آخر» لأي فلوس داخلة مش بيعة منتج (خدمة، مستلزمات، تعويض…). بتتسجل في نفس قايمة الإيرادات وبتتحسب على طول.</div></div>' +
+      '<div data-sec="cust"><div class="sect-h" style="margin:14px 0 6px"><h2 style="font-size:14px">بيانات العميل</h2></div>' +
       '<div class="field"><label for="f-cname">اسم العميل</label><input id="f-cname" name="custName" list="custList" value="' + esc(cName) + '" placeholder="اكتب اسم العميل" autocomplete="off"><datalist id="custList">' + custList + '</datalist></div>' +
       '<div class="grid2"><div class="field"><label for="f-cphone">رقم التليفون</label><input id="f-cphone" name="custPhone" type="tel" inputmode="tel" value="' + esc(cPhone) + '" placeholder="01xxxxxxxxx"></div>' +
       '<div class="field"><label for="f-caddr">العنوان</label><input id="f-caddr" name="custAddr" value="' + esc(cAddr) + '" placeholder="المنطقة / الشارع"></div></div>' +
-      '<input type="hidden" name="customerId" value="' + esc(s.customerId || '') + '">' + matchHint +
+      '<input type="hidden" name="customerId" value="' + esc(s.customerId || '') + '">' + matchHint + '</div>' +
       '<div class="field"><label for="f-desc">البيان / المنتج</label><input id="f-desc" name="desc" value="' + esc(s.desc) + '" placeholder="مثال: عربية أطفال بـ 1700" required></div>' +
-      '<div class="grid2"><div class="field"><label for="f-qty">الكمية</label><input id="f-qty" type="number" inputmode="decimal" min="0" step="any" name="qty" value="' + (s.qty === '' ? 1 : s.qty) + '" data-calc></div>' +
-      '<div class="field"><label for="f-unit">سعر الوحدة</label><input id="f-unit" type="number" inputmode="decimal" min="0" step="any" name="unit" value="' + (s.unit === '' ? '' : s.unit) + '" data-calc placeholder="0"></div></div>' +
+      '<div data-sec="qty"><div class="grid2"><div class="field"><label for="f-qty">الكمية</label><input id="f-qty" type="number" inputmode="decimal" min="0" step="any" name="qty" value="' + (s.qty === '' ? 1 : s.qty) + '" data-calc></div>' +
+      '<div class="field"><label for="f-unit">سعر الوحدة</label><input id="f-unit" type="number" inputmode="decimal" min="0" step="any" name="unit" value="' + (s.unit === '' ? '' : s.unit) + '" data-calc placeholder="0"></div></div></div>' +
       '<div class="field"><label for="f-total">الإجمالي</label><input id="f-total" type="number" inputmode="decimal" min="0" step="any" name="total" value="' + (s.total === '' ? '' : s.total) + '" required>' +
-      '<div class="hint">بيتحسب لوحده من الكمية × السعر، وتقدر تعدّله.</div></div>' +
-      '<div class="field"><label>الحالة</label><div class="opts">' +
+      '<div class="hint" data-sec="totalhint">بيتحسب لوحده من الكمية × السعر، وتقدر تعدّله.</div></div>' +
+      '<div class="field" data-sec="status"><label>الحالة</label><div class="opts">' +
       STATUSES.map(function (x) { return '<label class="opt"><input type="radio" name="status" value="' + esc(x) + '"' + (s.status === x ? ' checked' : '') + '><span>' + esc(shipLabelShort(x)) + '</span></label>'; }).join('') + '</div>' +
       '<div class="hint">«لم يتم الشحن» مش بتتحسب · «تم الشحن» و«تم الاستلام» خرجوا من عندك والفلوس لسه · «تم التحصيل» الفلوس وصلت · «مرتجع» بتطلع من الحساب.</div></div>' +
-      '<div class="grid2"><div class="field"><label for="f-paid">المبلغ المقبوض</label><input id="f-paid" type="number" inputmode="decimal" min="0" step="any" name="paid" value="' + (s.paid === '' ? '' : s.paid) + '"></div>' +
+      '<div class="hint" data-sec="otherhint" style="display:none">الإيراد الآخر بيتسجل «تم التحصيل» على طول، ومش بيحتاج عميل ولا شحن.</div>' +
+      '<div data-sec="paid"><div class="grid2"><div class="field"><label for="f-paid">المبلغ المقبوض</label><input id="f-paid" type="number" inputmode="decimal" min="0" step="any" name="paid" value="' + (s.paid === '' ? '' : s.paid) + '"></div>' +
       '<div class="field"><label for="f-cdate">تاريخ التحصيل</label><input id="f-cdate" type="date" name="collectDate" value="' + esc(s.collectDate) + '"></div></div>' +
-      '<div class="hint" id="dueHint">المستحق: ' + money(due) + '</div>' +
+      '<div class="hint" id="dueHint">المستحق: ' + money(due) + '</div></div>' +
       '<div class="field" style="margin-top:12px"><label>طريقة القبض</label><div class="opts">' +
       METHODS.map(function (m) { return '<label class="opt"><input type="radio" name="method" value="' + esc(m) + '"' + (s.method === m ? ' checked' : '') + '><span>' + esc(m) + '</span></label>'; }).join('') + '</div></div>' +
-      '<div class="sect-h" style="margin:14px 0 6px"><h2 style="font-size:14px">الشحن</h2></div>' +
+      '<div data-sec="ship"><div class="sect-h" style="margin:14px 0 6px"><h2 style="font-size:14px">الشحن</h2></div>' +
       '<div class="grid2"><div class="field"><label for="f-co">شركة الشحن</label><input id="f-co" name="shipCo" list="cos" value="' + esc(s.shipCo) + '" placeholder="اسم الشركة"><datalist id="cos">' + cos + '</datalist></div>' +
       '<div class="field"><label for="f-track">رقم البوليصة</label><input id="f-track" name="trackNo" value="' + esc(s.trackNo) + '" placeholder="اختياري"></div></div>' +
       '<div class="field"><label for="f-scost">مصاريف الشحن (على العميل)</label><input id="f-scost" type="number" inputmode="decimal" min="0" step="any" name="shipCost" value="' + (s.shipCost === '' ? '' : s.shipCost) + '" placeholder="0">' +
-      '<div class="hint">العميل هو اللي بيدفعها، فمش بتتحسب مصروف عليك ولا بتدخل في المبيعات — للعلم بس.</div></div>' +
+      '<div class="hint">العميل هو اللي بيدفعها، فمش بتتحسب مصروف عليك ولا بتدخل في المبيعات — للعلم بس.</div></div></div>' +
       '<div class="field"><label for="f-notes">ملاحظات</label><textarea id="f-notes" name="notes" placeholder="اختياري">' + esc(s.notes) + '</textarea></div>' +
       '<button class="btn" type="submit">' + (id ? 'حفظ التعديل' : 'حفظ الطلب') + '</button>' +
       (id ? '<div class="btnrow"><a class="btn ghost" href="#/reports/ship/' + id + '" style="flex:1">ورقة شحن</a>' +
@@ -1770,17 +1784,18 @@ body{padding-bottom:132px}
     };
   }
   function repProfit() {
-    var ms = allMonths(), rows = [], t = { g: 0, r: 0, e: 0, p: 0 };
+    var ms = allMonths(), rows = [], t = { g: 0, r: 0, e: 0, p: 0, o: 0 };
     ms.forEach(function (ym) {
       var m = monthAgg(ym);
-      t.g += m.gross; t.r += m.returns; t.e += m.exp; t.p += m.profit;
+      t.g += m.gross; t.r += m.returns; t.e += m.exp; t.p += m.profit; t.o += (m.other || 0);
       rows.push('<tr><td>' + monthLabel(ym) + '</td>' + numCell(m.gross) + numCell(m.returns, m.returns ? 'neg' : '') + numCell(m.sales) + numCell(m.exp) + numCell(m.profit, m.profit < 0 ? 'neg' : 'pos') + '</tr>');
     });
     return {
       title: 'تقرير الربح شهر بشهر', sub: 'صافي المبيعات − المصروفات',
       body: tbl(['الشهر', 'المبيعات', 'المرتجعات', 'صافي المبيعات', 'المصروفات', 'الربح'], rows,
         ['<td>الإجمالي</td>', '<td class="num">' + fmt(t.g) + '</td>', '<td class="num">' + fmt(t.r) + '</td>', '<td class="num">' + fmt(t.g - t.r) + '</td>', '<td class="num">' + fmt(t.e) + '</td>', '<td class="num">' + fmt(t.p) + '</td>']) +
-        '<div class="note">الربح على أساس البيع مش التحصيل: الطلب المشحون بيدخل في شهر شحنه، والفلوس لما توصل بتظهر في تقرير التحصيلات.</div>'
+        '<div class="note">الربح على أساس البيع مش التحصيل: الطلب المشحون بيدخل في شهر شحنه، والفلوس لما توصل بتظهر في تقرير التحصيلات.</div>' +
+        (t.o > 0 ? '<div class="note">منها إيرادات أخرى: ' + fmt(t.o) + ' ' + esc(S.settings.cur) + ' — محسوبة جوه المبيعات.</div>' : '')
     };
   }
   function repTop() {
@@ -1955,6 +1970,7 @@ body{padding-bottom:132px}
     var retT = sum(rr, function (s) { return s.total; });
     var net = r2(gross - retT);
     var eT = sum(ee, function (e) { return e.amount; });
+    var otherT = sum(live.filter(isOther), function (s) { return s.total; });
     var colT = sum(S.sales.filter(function (s) { return counted(s) && (s.paid || 0) > 0 && collectDateOf(s) >= from && collectDateOf(s) <= to; }), function (s) { return s.paid || 0; });
     var map = {}; ee.forEach(function (e) { map[e.cat] = (map[e.cat] || 0) + e.amount; });
     var eRows = Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).map(function (k) { return '<tr><td>' + esc(k) + '</td>' + numCell(map[k]) + '</tr>'; });
@@ -1965,6 +1981,7 @@ body{padding-bottom:132px}
       '<div class="kpi"><div class="k">المحصّل في الفترة</div><div class="v">' + money(colT) + '</div></div>' +
       '<div class="kpi"><div class="k">المستحق على طلبات الفترة</div><div class="v">' + money(gross - paidOrders) + '</div></div>' +
       '<div class="kpi"><div class="k">المصروفات</div><div class="v">' + money(eT) + '</div></div>' +
+      '<div class="kpi"><div class="k">منها إيرادات أخرى</div><div class="v">' + money(otherT) + '</div></div>' +
       '<div class="kpi"><div class="k">صافي الربح</div><div class="v">' + money(net - eT) + '</div></div>' +
       '<div class="kpi"><div class="k">عدد الطلبات</div><div class="v">' + fmt(live.length) + '</div></div>' +
       '</div>';
@@ -2508,7 +2525,7 @@ body{padding-bottom:132px}
     else if (t === 'dash') { html = vDash(); title = 'اللوحة'; }
     else if (t === 'collect') { html = vCollect(); title = 'التحصيلات'; }
     else if (t === 'sales') {
-      if (p[1] === 'new') { html = vSaleForm(null, r.q.c); title = 'طلب جديد'; }
+      if (p[1] === 'new') { html = vSaleForm(null, r.q.c, r.q.kind); title = r.q.kind === 'other' ? 'إيراد آخر' : 'طلب جديد'; }
       else if (p[1] && p[2] === 'edit') { html = vSaleForm(p[1]); title = 'تعديل طلب'; }
       else { html = vSales(); title = 'المبيعات'; }
     }
@@ -2783,6 +2800,9 @@ body{padding-bottom:132px}
     var paidRaw = fd.get('paid');
     var paid = (paidRaw === null || String(paidRaw) === '') ? null : num(paidRaw);
     var status = String(fd.get('status') || ST.SHIPPED);
+    var kind = String(fd.get('kind') || '');
+    var otherRev = kind === OTHER_KIND;
+    if (otherRev) { status = ST.PAID; paid = total; }
     if (!date) { toast('اكتب تاريخ الطلب'); return; }
     if (!desc) { toast('اكتب البيان أو اسم المنتج'); return; }
     if (total <= 0) { toast('الإجمالي لازم يكون أكبر من صفر'); return; }
@@ -2798,7 +2818,8 @@ body{padding-bottom:132px}
     var cName = String(fd.get('custName') || '').trim();
     var cPhone = String(fd.get('custPhone') || '').trim();
     var cAddr = String(fd.get('custAddr') || '').trim();
-    var match = updateCustMatch(form);
+    var match = otherRev ? null : updateCustMatch(form);
+    if (otherRev) { cName = ''; cPhone = ''; cAddr = ''; qty = 1; unit = total; }
     if (!match && cName) {
       var nc = { id: uid('c'), name: cName, phone: cPhone, address: cAddr, notes: '', firstDate: date, createdAt: Date.now() };
       S.customers.push(nc);
@@ -2813,7 +2834,7 @@ body{padding-bottom:132px}
       if (!cAddr) cAddr = match.address || '';
     }
     var rec = {
-      id: id || uid('s'), date: date, customerId: match ? match.id : '', desc: desc,
+      id: id || uid('s'), date: date, customerId: match ? match.id : '', desc: desc, kind: kind,
       custName: cName, custPhone: cPhone, custAddr: cAddr,
       qty: qty, unit: unit, total: r2(total), paid: r2(paid),
       method: String(fd.get('method') || 'كاش'), status: status,
@@ -2905,6 +2926,7 @@ body{padding-bottom:132px}
   });
   document.addEventListener('change', function (e) {
     var t = e.target;
+    if (t.matches && t.matches('input[name="kind"]')) { syncKindForm(t.closest('form[data-form="sale"]')); return; }
     if (t.matches('[data-act="pickCust"]')) { var v = t.value; go(v ? 'reports/statement/' + v : 'reports/statement'); return; }
     if (t.matches('[data-act="pickShipCust"]')) { var v2 = t.value; go(v2 ? 'reports/custship/' + v2 : 'reports/custship'); return; }
     if (t.matches('[data-act="pickInvCust"]')) { var v3 = t.value; go(v3 ? 'reports/invoice/' + v3 : 'reports/invoice'); return; }
@@ -2965,6 +2987,18 @@ body{padding-bottom:132px}
       }
     }
   });
+  function syncKindForm(form) {
+    if (!form) return;
+    var k = form.querySelector('input[name="kind"]:checked');
+    var other = !!(k && k.value === OTHER_KIND);
+    form.classList.toggle('k-other', other);
+    if (other) {
+      var st = form.querySelector('input[name="status"][value="' + ST.PAID + '"]');
+      if (st) st.checked = true;
+      if (form.elements.paid) form.elements.paid.value = form.elements.total.value || '';
+      updateSaleHints(form);
+    }
+  }
   function updateSaleHints(form) {
     var tot = num(form.elements.total.value), paid = num(form.elements.paid.value);
     var due = Math.max(0, r2(tot - paid));
