@@ -318,6 +318,14 @@ table.rt.stmt thead th{white-space:normal;font-size:11.5px;padding:6px 4px}
 form.k-other [data-sec="cust"],form.k-other [data-sec="qty"],form.k-other [data-sec="status"],form.k-other [data-sec="paid"],form.k-other [data-sec="ship"]{display:none}
 form.k-other [data-sec="otherhint"]{display:block}
 form.k-other [data-sec="totalhint"]{display:none}
+.shead,.sitem{display:grid;grid-template-columns:1.6fr .7fr .9fr 1fr 26px;gap:6px;align-items:center}
+.shead{font-size:11px;color:#5d7180;font-weight:700;padding:0 2px 4px}
+.sitem{margin-bottom:6px}
+.sitem input{padding:9px 8px;border:1px solid #d7e0e6;border-radius:9px;font-size:13px;width:100%;background:#fff;font-family:inherit}
+.sitem .stot{font-size:12px;font-weight:800;text-align:left;color:#14532d}
+.sitem .sdel{border:0;background:#fdeaea;color:#b91c1c;width:26px;height:26px;border-radius:50%;font-size:15px;line-height:1;cursor:pointer}
+form:not(.k-other) [data-sec="amount"]{display:none}
+form.k-other [data-sec="items"]{display:none}
 
 /* ---------- storage guard / notices / footer ---------- */
 .guard{position:fixed;inset:0;z-index:120;background:rgba(8,22,15,.66);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
@@ -422,6 +430,22 @@ body{padding-bottom:132px}
   var STATUSES = [ST.DRAFT, ST.SHIPPED, ST.DELIVERED, ST.PAID, ST.RETURN];
   var OTHER_KIND = 'إيراد آخر';
   function isOther(s) { return !!(s && s.kind === OTHER_KIND); }
+  /* سطور الفاتورة: قيود جديدة فيها items، والقديمة بتتقرأ سطر واحد زي ما هي */
+  function saleLines(s) {
+    if (s && Array.isArray(s.items) && s.items.length) {
+      return s.items.map(function (i) {
+        var q = num(i.qty) > 0 ? num(i.qty) : 1;
+        return { name: String(i.name || 'صنف'), qty: q, unit: num(i.unit), total: r2(q * num(i.unit)) };
+      });
+    }
+    var q2 = num(s && s.qty) > 0 ? num(s.qty) : 1;
+    var tot = num(s && s.total);
+    var u2 = num(s && s.unit) > 0 ? num(s.unit) : (q2 > 0 ? r2(tot / q2) : tot);
+    return [{ name: String((s && s.desc) || 'طلب'), qty: q2, unit: u2, total: tot }];
+  }
+  function saleLinesText(s) {
+    return saleLines(s).map(function (l) { return l.name + (l.qty > 1 ? ' × ' + fmt(l.qty) : ''); }).join(' · ');
+  }
 
   /* ---------------- helpers ---------------- */
   function uid(p) { return (p || 'id') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -523,6 +547,7 @@ body{padding-bottom:132px}
           id: x.id || uid('s'), date: String(x.date || todayISO()), customerId: x.customerId || '',
           desc: String(x.desc || ''), qty: qty, unit: unit, total: total, paid: paid,
           kind: x.kind === OTHER_KIND ? OTHER_KIND : '',
+          items: Array.isArray(x.items) ? x.items.map(function (i) { return { name: String(i.name || ''), qty: num(i.qty), unit: num(i.unit) }; }) : [],
           method: METHODS.indexOf(x.method) >= 0 ? x.method : 'كاش',
           status: mapOldStatus(x.status, paid, total),
           shipCo: String(x.shipCo || ''), trackNo: String(x.trackNo || ''), shipCost: num(x.shipCost),
@@ -555,7 +580,7 @@ body{padding-bottom:132px}
   /* ============================================================
      التخزين: فحص المتصفح + localStorage + نسخة في IndexedDB
      ============================================================ */
-  var APP_VER = 'v15', SW_CACHE = 'arkan-v5';
+  var APP_VER = 'v16', SW_CACHE = 'arkan-v6';
   var HAD_KEY = 'arkan_had_data_v2';
   var IDB_NAME = 'arkan_hesabat_db', IDB_STORE = 'snap';
   var store = { lsOk: true, idbOk: false, persisted: null, webview: false, warned: false, blocked: false, reason: '', lastFail: '', ua: '' };
@@ -1518,11 +1543,14 @@ body{padding-bottom:132px}
       '<div class="grid2"><div class="field"><label for="f-cphone">رقم التليفون</label><input id="f-cphone" name="custPhone" type="tel" inputmode="tel" value="' + esc(cPhone) + '" placeholder="01xxxxxxxxx"></div>' +
       '<div class="field"><label for="f-caddr">العنوان</label><input id="f-caddr" name="custAddr" value="' + esc(cAddr) + '" placeholder="المنطقة / الشارع"></div></div>' +
       '<input type="hidden" name="customerId" value="' + esc(s.customerId || '') + '">' + matchHint + '</div>' +
-      '<div class="field"><label for="f-desc">البيان / المنتج</label><input id="f-desc" name="desc" value="' + esc(s.desc) + '" placeholder="مثال: عربية أطفال بـ 1700" required></div>' +
-      '<div data-sec="qty"><div class="grid2"><div class="field"><label for="f-qty">الكمية</label><input id="f-qty" type="number" inputmode="decimal" min="0" step="any" name="qty" value="' + (s.qty === '' ? 1 : s.qty) + '" data-calc></div>' +
-      '<div class="field"><label for="f-unit">سعر الوحدة</label><input id="f-unit" type="number" inputmode="decimal" min="0" step="any" name="unit" value="' + (s.unit === '' ? '' : s.unit) + '" data-calc placeholder="0"></div></div></div>' +
-      '<div class="field"><label for="f-total">الإجمالي</label><input id="f-total" type="number" inputmode="decimal" min="0" step="any" name="total" value="' + (s.total === '' ? '' : s.total) + '" required>' +
-      '<div class="hint" data-sec="totalhint">بيتحسب لوحده من الكمية × السعر، وتقدر تعدّله.</div></div>' +
+      '<div data-sec="items"><div class="sect-h" style="margin:12px 0 6px"><h2 style="font-size:14px">الأصناف</h2></div>' +
+      '<div class="shead"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>الإجمالي</span><span></span></div>' +
+      '<div id="saleItems">' + saleLines(s).map(saleRowHtml).join('') + '</div>' +
+      '<button class="btn ghost sm" type="button" data-act="addSaleRow" style="margin:6px 0 10px">+ صنف تاني</button>' +
+      '<input type="hidden" name="total" id="f-total" value="' + (num(s.total) > 0 ? num(s.total) : '') + '">' +
+      '<div class="hint" id="saleTotHint">إجمالي الفاتورة: <b id="saleTot">' + money(num(s.total)) + '</b> — مجموع الأصناف.</div></div>' +
+      '<div data-sec="amount"><div class="field"><label for="f-desc">البيان</label><input id="f-desc" name="desc" value="' + esc(s.kind === OTHER_KIND ? s.desc : '') + '" placeholder="مثال: خدمة توصيل"></div>' +
+      '<div class="field"><label for="f-amount">المبلغ</label><input id="f-amount" name="amount" type="number" inputmode="decimal" min="0" step="any" value="' + (s.kind === OTHER_KIND && num(s.total) > 0 ? num(s.total) : '') + '"></div></div>' +
       '<div class="field" data-sec="status"><label>الحالة</label><div class="opts">' +
       STATUSES.map(function (x) { return '<label class="opt"><input type="radio" name="status" value="' + esc(x) + '"' + (s.status === x ? ' checked' : '') + '><span>' + esc(shipLabelShort(x)) + '</span></label>'; }).join('') + '</div>' +
       '<div class="hint">«لم يتم الشحن» مش بتتحسب · «تم الشحن» و«تم الاستلام» خرجوا من عندك والفلوس لسه · «تم التحصيل» الفلوس وصلت · «مرتجع» بتطلع من الحساب.</div></div>' +
@@ -1934,7 +1962,7 @@ body{padding-bottom:132px}
       row('اسم العميل', esc(nm), true) +
       row('رقم التليفون', esc(ph || '—'), true, true) +
       row('العنوان', esc(ad || '—'), true) +
-      row('الطلب', esc(s.desc || 'طلب') + (s.qty && num(s.qty) > 1 ? ' × ' + esc(String(s.qty)) : '')) +
+      row('الطلب', esc(saleLinesText(s) || s.desc || 'طلب')) +
       row('شركة الشحن', esc(s.shipCo || '—')) +
       row('رقم البوليصة', esc(s.trackNo || '—'), false, true) +
       row('تاريخ الشحن', fmtDate(s.date)) +
@@ -2257,6 +2285,33 @@ body{padding-bottom:132px}
     h += '</div>';
     return h;
   }
+  function saleRowHtml(it) {
+    it = it || { name: '', qty: 1, unit: '' };
+    var t = r2((num(it.qty) || 1) * num(it.unit));
+    return '<div class="sitem" data-srow>' +
+      '<input class="sname" placeholder="اسم الصنف" value="' + esc(it.name) + '">' +
+      '<input class="sqty" type="number" inputmode="decimal" min="0" step="any" value="' + (it.qty === '' ? '' : it.qty) + '" placeholder="كمية" data-scalc>' +
+      '<input class="sunit" type="number" inputmode="decimal" min="0" step="any" value="' + (it.unit === '' ? '' : it.unit) + '" placeholder="سعر" data-scalc>' +
+      '<span class="stot">' + (t > 0 ? money(t) : '—') + '</span>' +
+      '<button class="sdel" type="button" data-act="delSaleRow" aria-label="حذف الصنف">×</button>' +
+      '</div>';
+  }
+  function recalcSale(form) {
+    var rows = form.querySelectorAll('#saleItems [data-srow]'), tot = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var q = num((rows[i].querySelector('.sqty') || {}).value), u = num((rows[i].querySelector('.sunit') || {}).value);
+      var t = r2(q * u);
+      var cell = rows[i].querySelector('.stot');
+      if (cell) cell.textContent = t > 0 ? money(t) : '—';
+      tot += t;
+    }
+    tot = r2(tot);
+    var hid = form.querySelector('#f-total');
+    if (hid) hid.value = tot > 0 ? String(tot) : '';
+    var lab = form.querySelector('#saleTot');
+    if (lab) lab.textContent = money(tot);
+    return tot;
+  }
   function billRowHtml(it) {
     it = it || { name: '', qty: 1, unit: '', total: '' };
     return '<div class="bitem" data-row>' +
@@ -2415,7 +2470,9 @@ body{padding-bottom:132px}
         '</div>' : '') +
       '</div>' +
       '<div class="tblwrap"><table class="rt inv"><thead><tr><th>البيان</th><th class="num">الكمية</th><th class="num">سعر الوحدة</th><th class="num">الإجمالي</th></tr></thead>' +
-      '<tbody><tr><td>' + esc(s.desc || 'طلب') + '</td><td class="num">' + fmt(qty) + '</td><td class="num">' + fmt(unit) + '</td><td class="num">' + fmt(goods) + '</td></tr></tbody></table></div>' +
+      '<tbody>' + saleLines(s).map(function (l) {
+        return '<tr><td>' + esc(l.name || 'طلب') + '</td><td class="num">' + fmt(l.qty) + '</td><td class="num">' + fmt(l.unit) + '</td><td class="num">' + fmt(l.total) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
       '<div class="invtot">' +
       '<div class="r"><span>مجموع المنتجات</span><b>' + money(goods) + '</b></div>' +
       '<div class="r"><span>قيمة الشحن (على العميل)</span><b>' + money(ship) + '</b></div>' +
@@ -2664,6 +2721,18 @@ body{padding-bottom:132px}
       var mov = (ek === 'bill' ? S.supBills : S.supPays).filter(function (x) { return x.id === eid; })[0];
       if (mov) go('suppliers/' + mov.supplierId + '/' + (ek === 'bill' ? 'bill' : 'pay') + '?edit=' + eid);
     }
+    else if (act === 'addSaleRow') {
+      var sf0 = el.closest('form[data-form="sale"]');
+      if (sf0) { sf0.querySelector('#saleItems').insertAdjacentHTML('beforeend', saleRowHtml()); }
+    }
+    else if (act === 'delSaleRow') {
+      var sf1 = el.closest('form[data-form="sale"]'), sr1 = el.closest('[data-srow]');
+      if (sf1 && sr1) {
+        var left = sf1.querySelectorAll('#saleItems [data-srow]').length;
+        if (left <= 1) { toast('لازم يفضل صنف واحد على الأقل'); return; }
+        sr1.parentNode.removeChild(sr1); recalcSale(sf1); updateSaleHints(sf1);
+      }
+    }
     else if (act === 'addBillRow') {
       var form0 = el.closest('form[data-form="supbill"]');
       if (form0) { form0.querySelector('#billItems').insertAdjacentHTML('beforeend', billRowHtml()); }
@@ -2796,7 +2865,24 @@ body{padding-bottom:132px}
     var fd = new FormData(form), id = form.getAttribute('data-id');
     var date = String(fd.get('date') || '');
     var desc = String(fd.get('desc') || '').trim();
-    var qty = num(fd.get('qty')), unit = num(fd.get('unit')), total = num(fd.get('total'));
+    var isOtherMode = String(fd.get('kind') || '') === OTHER_KIND;
+    var items = [], itemsSum = 0;
+    if (!isOtherMode) {
+      var rowEls = form.querySelectorAll('#saleItems [data-srow]');
+      for (var ri = 0; ri < rowEls.length; ri++) {
+        var rEl = rowEls[ri];
+        var iName = String((rEl.querySelector('.sname') || {}).value || '').trim();
+        var iQ = num((rEl.querySelector('.sqty') || {}).value), iU = num((rEl.querySelector('.sunit') || {}).value);
+        if (!iName && !iU) continue;
+        items.push({ name: iName || 'صنف', qty: iQ > 0 ? iQ : 1, unit: iU });
+        itemsSum += (iQ > 0 ? iQ : 1) * iU;
+      }
+      itemsSum = r2(itemsSum);
+    }
+    var qty = isOtherMode ? 1 : sum(items, function (x) { return x.qty; });
+    var unit = 0, total = isOtherMode ? num(fd.get('amount')) : num(fd.get('total'));
+    if (!isOtherMode && itemsSum > 0) total = itemsSum;
+    if (qty > 0) unit = r2(total / qty);
     var paidRaw = fd.get('paid');
     var paid = (paidRaw === null || String(paidRaw) === '') ? null : num(paidRaw);
     var status = String(fd.get('status') || ST.SHIPPED);
@@ -2804,6 +2890,8 @@ body{padding-bottom:132px}
     var otherRev = kind === OTHER_KIND;
     if (otherRev) { status = ST.PAID; paid = total; }
     if (!date) { toast('اكتب تاريخ الطلب'); return; }
+    if (!isOtherMode && !items.length) { toast('اكتب صنف واحد على الأقل'); return; }
+    if (!isOtherMode) desc = items.map(function (x) { return x.name; }).join(' · ');
     if (!desc) { toast('اكتب البيان أو اسم المنتج'); return; }
     if (total <= 0) { toast('الإجمالي لازم يكون أكبر من صفر'); return; }
     if (status === ST.DRAFT) { paid = 0; }
@@ -2834,7 +2922,7 @@ body{padding-bottom:132px}
       if (!cAddr) cAddr = match.address || '';
     }
     var rec = {
-      id: id || uid('s'), date: date, customerId: match ? match.id : '', desc: desc, kind: kind,
+      id: id || uid('s'), date: date, customerId: match ? match.id : '', desc: desc, kind: kind, items: items,
       custName: cName, custPhone: cPhone, custAddr: cAddr,
       qty: qty, unit: unit, total: r2(total), paid: r2(paid),
       method: String(fd.get('method') || 'كاش'), status: status,
@@ -2965,6 +3053,11 @@ body{padding-bottom:132px}
         if (st && st.value === ST.PAID) form.elements.paid.value = form.elements.total.value;
       }
       updateSaleHints(form);
+      return;
+    }
+    if (t.hasAttribute && t.hasAttribute('data-scalc')) {
+      var fs2 = t.closest('form[data-form="sale"]');
+      if (fs2) { recalcSale(fs2); updateSaleHints(fs2); }
       return;
     }
     if (t.hasAttribute && t.hasAttribute('data-bcalc')) {
