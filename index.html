@@ -2079,9 +2079,9 @@ body{padding-bottom:132px}
         '<div class="field" style="margin:0"><label for="ship-cust">أو اختار عميل</label><select id="ship-cust" data-act="pickShipCust">' + opts2 + '</select></div></div>';
     }
     if (key === 'shipments') {
-      h += '<div class="card"><div class="field" style="margin:0"><label>فلتر الحالة</label><div class="opts">' +
+      h += '<div class="card"><div class="field" style="margin:0"><label>فلتر الحالة</label><div class="opts" style="gap:5px">' +
         ['الكل'].concat(STATUSES).map(function (x) {
-          return '<label class="opt tiny"><input type="radio" name="shipstf" data-act="filterShipStatus" value="' + esc(x) + '"' +
+          return '<label class="opt tiny" style="min-width:0"><input type="radio" name="shipstf" data-act="filterShipStatus" value="' + esc(x) + '"' +
             ((ui.shipSt || 'الكل') === x ? ' checked' : '') + '><span>' + esc(x) + '</span></label>';
         }).join('') + '</div></div></div>';
     }
