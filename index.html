@@ -580,7 +580,7 @@ body{padding-bottom:132px}
   /* ============================================================
      التخزين: فحص المتصفح + localStorage + نسخة في IndexedDB
      ============================================================ */
-  var APP_VER = 'v16', SW_CACHE = 'arkan-v6';
+  var APP_VER = 'v17', SW_CACHE = 'arkan-v7';
   var HAD_KEY = 'arkan_had_data_v2';
   var IDB_NAME = 'arkan_hesabat_db', IDB_STORE = 'snap';
   var store = { lsOk: true, idbOk: false, persisted: null, webview: false, warned: false, blocked: false, reason: '', lastFail: '', ua: '' };
@@ -1137,7 +1137,7 @@ body{padding-bottom:132px}
   }
 
   /* ---------------- routing ---------------- */
-  var ui = { month: ymNow(), saleMonth: ymNow(), expMonth: ymNow(), q: { cust: '', sale: '', exp: '', cship: '', sup: '' }, sumFrom: '', sumTo: '', status: 'الكل' };
+  var ui = { month: ymNow(), saleMonth: ymNow(), expMonth: ymNow(), q: { cust: '', sale: '', exp: '', cship: '', sup: '' }, sumFrom: '', sumTo: '', status: 'الكل', shipSt: 'الكل' };
 
   function route() {
     var h = String(location.hash || '').replace(/^#\/?/, '');
@@ -1874,13 +1874,17 @@ body{padding-bottom:132px}
     };
   }
   function repShipments() {
-    var list = S.sales.slice().sort(byDateDesc);
+    var all = S.sales.slice().sort(byDateDesc);
+    var stf = ui.shipSt || 'الكل';
+    var list = stf === 'الكل' ? all : all.filter(function (s) { return s.status === stf; });
     var cnt = { draft: 0, ship: 0, deliv: 0, paid: 0, ret: 0 };
-    var rows = list.map(function (s) {
-      var nm = custNameOf(s) || 'بدون عميل', ph = custPhoneOf(s), ad = custAddrOf(s);
+    all.forEach(function (s) {
       if (s.status === ST.DRAFT) cnt.draft++; else if (s.status === ST.SHIPPED) cnt.ship++;
       else if (s.status === ST.DELIVERED) cnt.deliv++;
       else if (s.status === ST.PAID) cnt.paid++; else if (s.status === ST.RETURN) cnt.ret++;
+    });
+    var rows = list.map(function (s) {
+      var nm = custNameOf(s) || 'بدون عميل', ph = custPhoneOf(s), ad = custAddrOf(s);
       var carrier = (s.shipCo || '—') + (s.trackNo ? '<div style="font-size:10px;color:#5d7180;direction:ltr;text-align:right">' + esc(s.trackNo) + '</div>' : '');
       return '<tr><td>' + esc(nm) +
         (ph ? '<div style="font-size:10px;color:#5d7180;direction:ltr;text-align:right">' + esc(ph) + '</div>' : '') +
@@ -1890,15 +1894,17 @@ body{padding-bottom:132px}
         '<td>' + shipChip(s.status) + '</td>' +
         numCell(s.total, isReturn(s) ? 'neg' : '') + numCell(sDue(s), sDue(s) > 0 ? 'neg' : '') + '</tr>';
     });
-    var live = list.filter(function (s) { return s.status === ST.SHIPPED || s.status === ST.DELIVERED || s.status === ST.PAID; });
+    var live = stf === 'الكل' ? list.filter(function (s) { return s.status === ST.SHIPPED || s.status === ST.DELIVERED || s.status === ST.PAID; }) : list;
+    var fnote = stf === 'الكل' ? '' : '<div class="note">فلتر الحالة: «' + esc(stf) + '» — ' + list.length + ' حركة من إجمالي ' + all.length + '.</div>' +
+      (list.length ? '' : '<div class="note">مفيش حركة بالحالة دي.</div>');
     return {
       title: 'تقرير الشحنات',
-      sub: list.length + ' حركة · لم يتم الشحن ' + cnt.draft + ' · تم الشحن ' + cnt.ship + ' · تم الاستلام ' + cnt.deliv + ' · تم التحصيل ' + cnt.paid + ' · مرتجع ' + cnt.ret,
-      body: tbl(['العميل / التليفون / العنوان', 'التاريخ', 'البيان', 'الشحن', 'الحالة', 'القيمة', 'المستحق'], rows,
-        ['<td>الإجمالي</td>', '<td></td>', '<td></td>', '<td></td>', '<td>' + live.length + ' شحنة</td>',
+      sub: (stf === 'الكل' ? '' : stf + ' · ') + all.length + ' حركة · لم يتم الشحن ' + cnt.draft + ' · تم الشحن ' + cnt.ship + ' · تم الاستلام ' + cnt.deliv + ' · تم التحصيل ' + cnt.paid + ' · مرتجع ' + cnt.ret,
+      body: fnote + tbl(['العميل / التليفون / العنوان', 'التاريخ', 'البيان', 'الشحن', 'الحالة', 'القيمة', 'المستحق'], rows,
+        ['<td>الإجمالي</td>', '<td></td>', '<td></td>', '<td></td>', '<td>' + live.length + (stf === 'الكل' ? ' شحنة' : ' حركة') + '</td>',
           '<td class="num">' + fmt(sum(live, function (s) { return s.total; })) + '</td>',
           '<td class="num">' + fmt(sum(live, sDue)) + '</td>'], 'wide') +
-        '<div class="note">الحالات: «لم يتم الشحن» = لسه في المحل · «تم الشحن» = خرجت والفلوس لسه · «تم الاستلام» = وصلت والفلوس لسه · «تم التحصيل» = الفلوس وصلت · «مرتجع» = رجعت ومش محسوبة في المبيعات. الإجمالي = اللي خرج من عندك (تم الشحن + تم الاستلام + تم التحصيل).</div>'
+        '<div class="note">الحالات: «لم يتم الشحن» = لسه في المحل · «تم الشحن» = خرجت والفلوس لسه · «تم الاستلام» = وصلت والفلوس لسه · «تم التحصيل» = الفلوس وصلت · «مرتجع» = رجعت ومش محسوبة في المبيعات. الإجمالي = اللي خرج من عندك (تم الشحن + تم الاستلام + تم التحصيل).' + (stf === 'الكل' ? '' : ' في التقرير المفلتر الإجمالي = مجموع الحركات المعروضة.') + '</div>'
     };
   }
   function repCustShip(param) {
@@ -2071,6 +2077,13 @@ body{padding-bottom:132px}
         .map(function (c) { return '<option value="' + c.id + '"' + (c.id === param ? ' selected' : '') + '>' + esc(c.name) + (c.phone ? ' — ' + esc(c.phone) : '') + '</option>'; }).join('');
       h += '<div class="card">' + searchBox('cship', 'دوّر باسم العميل أو رقم تليفونه') +
         '<div class="field" style="margin:0"><label for="ship-cust">أو اختار عميل</label><select id="ship-cust" data-act="pickShipCust">' + opts2 + '</select></div></div>';
+    }
+    if (key === 'shipments') {
+      h += '<div class="card"><div class="field" style="margin:0"><label>فلتر الحالة</label><div class="opts">' +
+        ['الكل'].concat(STATUSES).map(function (x) {
+          return '<label class="opt tiny"><input type="radio" name="shipstf" data-act="filterShipStatus" value="' + esc(x) + '"' +
+            ((ui.shipSt || 'الكل') === x ? ' checked' : '') + '><span>' + esc(x) + '</span></label>';
+        }).join('') + '</div></div></div>';
     }
     if (key === 'summary') {
       h += '<div class="card">' +
@@ -3022,6 +3035,7 @@ body{padding-bottom:132px}
     if (t.matches('[data-act="sumFrom"]')) { ui.sumFrom = t.value; rerender(); return; }
     if (t.matches('[data-act="sumTo"]')) { ui.sumTo = t.value; rerender(); return; }
     if (t.matches('[data-act="filterStatus"]')) { ui.status = t.value; rerender(); return; }
+    if (t.matches('[data-act="filterShipStatus"]')) { ui.shipSt = t.value; rerender(); return; }
     if (t.matches('[data-import]')) { doImport(t.files && t.files[0]); t.value = ''; return; }
     var form = t.closest('form[data-form="sale"]');
     var fexp = t.closest('form[data-form="exp"]');

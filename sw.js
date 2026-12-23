@@ -1,5 +1,5 @@
 /* أركان تويز — service worker v4 (بيشتغل من أي مسار: الجذر أو GitHub Pages) */
-var CACHE = 'arkan-v6';
+var CACHE = 'arkan-v7';
 var SCOPE = self.registration.scope;
 var ROOT = new URL('./', SCOPE).href;
 var FILES = ['', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
